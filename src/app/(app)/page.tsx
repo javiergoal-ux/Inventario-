@@ -13,7 +13,26 @@ export default async function StockPage() {
           {low === 1 ? "1 producto está por debajo del mínimo." : `${low} productos están por debajo del mínimo.`}
         </p>
       )}
-      <div className="panel overflow-x-auto">
+      {/* En el móvil, fichas; desde tamaño mediano, la tabla. */}
+      <ul className="panel divide-y divide-stone-200 md:hidden">
+        {items.map((item) => (
+          <li key={item.id} className="px-4 py-3">
+            <div className="flex justify-between gap-4 font-medium">
+              <span className="min-w-0 break-words">{item.name}</span>
+              <span className={`shrink-0 ${item.low ? "text-red-700" : ""}`}>{item.total} {item.unit}</span>
+            </div>
+            <p className="break-words">
+              {item.places.map((place) => `${place.code}: ${place.quantity}`).join(", ") || "Sin existencias"}
+            </p>
+            <p className="text-sm break-words text-stone-600">
+              {item.sku}, mínimo {item.minStock}
+              {item.low && <span className="text-red-700"> (stock bajo)</span>}
+            </p>
+          </li>
+        ))}
+        {items.length === 0 && <li className="px-4 py-3">Todavía no hay productos.</li>}
+      </ul>
+      <div className="panel hidden overflow-x-auto md:block">
         <table className="w-full">
           <thead>
             <tr><th>Referencia</th><th>Producto</th><th>Total</th><th>Mínimo</th><th>Ubicaciones</th></tr>
