@@ -4,8 +4,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { db, pool } from "@/db";
 import { loginAttempts, movements, sessions, users } from "@/db/schema";
 import {
-  createLocation, createProduct, findLocation, findProduct, listLocations, listProducts, registerMovement,
-  stockSummary, updateLocation, updateProduct,
+  createLocation, createProduct, findLocation, findProduct, listLocations, listProducts, recentMovements,
+  registerMovement, setLocationArchived, setProductArchived, stockSummary, updateLocation, updateProduct,
 } from "@/lib/inventory";
 import { can } from "@/lib/permissions";
 import { authenticate, changeOwnPassword, createUser, resetPassword, updateUser } from "@/lib/users";
@@ -101,6 +101,42 @@ test("al editar rechaza duplicados, datos no válidos e ids inexistentes", async
   for (const id of ["abc", "0", "9999", "99999999999"]) {
     expect(await findProduct(id)).toBeUndefined();
     expect(await findLocation(id)).toBeUndefined();
+  }
+});
+
+test("archivar exige no tener existencias, oculta y conserva el historial", async () => {
+  await move({ type: "entrada", toLocationId: a, quantity: 2 });
+  await expect(setProductArchived(productId, true)).rejects.toThrow("existencias");
+  await expect(setLocationArchived(a, true)).rejects.toThrow("existencias");
+  await move({ type: "salida", fromLocationId: a, quantity: 2 });
+  await setProductArchived(productId, true);
+  expect(await stockSummary()).toEqual([]);
+  expect((await listProducts(true)).map((p) => p.id)).toEqual([productId]);
+  expect((await recentMovements()).length).toBe(2);
+  await expect(move({ type: "entrada", toLocationId: a, quantity: 1 })).rejects.toThrow("producto está archivado");
+  await setProductArchived(productId, false);
+  await setLocationArchived(a, true);
+  expect((await listLocations()).map((l) => l.id)).toEqual([b]);
+  await expect(move({ type: "entrada", toLocationId: a, quantity: 1 })).rejects.toThrow("ubicación está archivada");
+  await setLocationArchived(a, false);
+  await move({ type: "entrada", toLocationId: a, quantity: 1 });
+  await expect(setProductArchived(9999, true)).rejects.toThrow("no existe");
+  await expect(move({ type: "entrada", toLocationId: 9999, quantity: 1 })).rejects.toThrow("ubicación no existe");
+});
+
+test("archivar a la vez que entra mercancía nunca deja existencias ocultas", async () => {
+  for (let i = 0; i < 15; i++) {
+    await Promise.allSettled([
+      move({ type: "entrada", toLocationId: a, quantity: 1 }),
+      i % 2 ? setProductArchived(productId, true) : setLocationArchived(a, true),
+    ]);
+    const hidden = await db.execute(sql`
+      select 1 from stock s join products p on p.id = s.product_id join locations l on l.id = s.location_id
+      where s.quantity > 0 and (p.archived or l.archived)`);
+    expect(hidden.rows).toEqual([]);
+    await setProductArchived(productId, false);
+    await setLocationArchived(a, false);
+    await db.execute(sql`truncate stock`);
   }
 });
 

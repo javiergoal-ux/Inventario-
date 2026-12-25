@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { editProduct } from "@/app/actions";
+import { archiveProduct, editProduct } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { ArchiveForm } from "@/components/archive-form";
 import { ProductFields } from "@/components/catalog-fields";
 import { requirePagePermission } from "@/lib/auth";
 import { findProduct } from "@/lib/inventory";
@@ -17,6 +18,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
         <input type="hidden" name="id" value={product.id} />
         <ProductFields product={product} />
       </ActionForm>
+      <ArchiveForm action={archiveProduct} id={product.id} archived={product.archived} />
       <Link href="/productos" className="underline">Volver a productos</Link>
     </>
   );
