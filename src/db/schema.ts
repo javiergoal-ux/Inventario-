@@ -26,6 +26,13 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
 });
 
+/** Intentos de acceso recientes por correo, exista o no la cuenta. */
+export const loginAttempts = pgTable("login_attempts", {
+  email: text("email").primaryKey(),
+  count: integer("count").notNull().default(1),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const locations = pgTable("locations", {
   id: id(),
   code: text("code").notNull().unique(),

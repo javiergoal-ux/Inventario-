@@ -22,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             ))}
           </nav>
           <form action={logout} className="ml-auto flex items-center gap-4 text-sm">
-            <span className="text-stone-600">{user.name} ({user.role})</span>
+            <Link href="/cuenta" className="underline">{user.name} ({user.role})</Link>
             <button className="cursor-pointer underline">Salir</button>
           </form>
         </div>

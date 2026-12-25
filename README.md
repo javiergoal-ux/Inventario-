@@ -25,6 +25,12 @@ En otros sistemas, copia `.env.example` a `.env`, ajusta `DATABASE_URL` y ejecut
 | encargado | sí | sí | sí | no |
 | admin | sí | sí | sí | sí |
 
+## Acceso
+
+- Tras 5 intentos fallidos con el mismo correo, el acceso a esa cuenta se bloquea 15 minutos.
+- Cada persona cambia su contraseña pulsando su nombre en la cabecera. Un `admin` puede cambiar la de los demás en Usuarios, lo que también quita el bloqueo.
+- Cambiar una contraseña cierra las demás sesiones de esa cuenta.
+
 ## Desarrollo
 
 - `npm test`: pruebas; vacían la base `inventario_test` (o la de `TEST_DATABASE_URL`)
