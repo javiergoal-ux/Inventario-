@@ -1,0 +1,145 @@
+import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { z } from "zod";
+import { db } from "@/db";
+import { locations, movements, products, stock, users } from "@/db/schema";
+import { AppError, pgCode, UNIQUE_VIOLATION } from "./errors";
+
+const MAX = 1_000_000;
+const locationId = z.coerce.number({ error: "Elige la ubicación." }).int().positive("Elige la ubicación.");
+const base = {
+  productId: z.coerce.number({ error: "Elige el producto." }).int().positive("Elige el producto."),
+  quantity: z.coerce
+    .number({ error: "La cantidad no es válida." })
+    .int("La cantidad debe ser un número entero.")
+    .positive("La cantidad debe ser mayor que cero.")
+    .max(MAX, "La cantidad es demasiado grande."),
+  note: z.string().trim().max(500).optional().transform((value) => value || null),
+};
+
+const movementInput = z
+  .discriminatedUnion("type", [
+    z.object({ type: z.literal("entrada"), toLocationId: locationId, ...base }),
+    z.object({ type: z.literal("salida"), fromLocationId: locationId, ...base }),
+    z.object({ type: z.literal("traslado"), fromLocationId: locationId, toLocationId: locationId, ...base }),
+  ])
+  .refine((m) => m.type !== "traslado" || m.fromLocationId !== m.toLocationId, {
+    message: "El origen y el destino deben ser distintos.",
+  });
+
+/** Registra el movimiento y ajusta las existencias en una sola transacción. */
+export async function registerMovement(userId: number, input: unknown): Promise<void> {
+  const movement = movementInput.parse(input);
+  const { productId, quantity } = movement;
+
+  await db.transaction(async (tx) => {
+    // Bloquear el producto pone en fila sus movimientos y evita interbloqueos entre traslados cruzados.
+    const [product] = await tx
+      .select({ id: products.id })
+      .from(products)
+      .where(eq(products.id, productId))
+      .for("update");
+    if (!product) throw new AppError("El producto no existe.");
+
+    if (movement.type !== "entrada") {
+      const updated = await tx
+        .update(stock)
+        .set({ quantity: sql`${stock.quantity} - ${quantity}` })
+        .where(
+          and(
+            eq(stock.productId, productId),
+            eq(stock.locationId, movement.fromLocationId),
+            gte(stock.quantity, quantity),
+          ),
+        )
+        .returning({ quantity: stock.quantity });
+      if (updated.length === 0) throw new AppError("No hay existencias suficientes en la ubicación de origen.");
+    }
+    if (movement.type !== "salida") {
+      await tx
+        .insert(stock)
+        .values({ productId, locationId: movement.toLocationId, quantity })
+        .onConflictDoUpdate({
+          target: [stock.productId, stock.locationId],
+          set: { quantity: sql`${stock.quantity} + ${quantity}` },
+        });
+    }
+    await tx.insert(movements).values({ ...movement, userId });
+  });
+}
+
+const productInput = z.object({
+  sku: z.string().trim().toUpperCase().min(1, "Falta la referencia.").max(50),
+  name: z.string().trim().min(1, "Falta el nombre.").max(200),
+  unit: z.string().trim().min(1, "Falta la unidad.").max(20),
+  minStock: z.coerce.number({ error: "El mínimo no es válido." }).int().min(0, "El mínimo no puede ser negativo.").max(MAX),
+});
+
+const locationInput = z.object({
+  code: z.string().trim().toUpperCase().min(1, "Falta el código.").max(50),
+  name: z.string().trim().min(1, "Falta el nombre.").max(200),
+});
+
+async function orDuplicate(insert: PromiseLike<unknown>, message: string) {
+  try {
+    await insert;
+  } catch (error) {
+    if (pgCode(error) === UNIQUE_VIOLATION) throw new AppError(message);
+    throw error;
+  }
+}
+
+export async function createProduct(input: unknown) {
+  await orDuplicate(db.insert(products).values(productInput.parse(input)), "Ya existe un producto con esa referencia.");
+}
+
+export async function createLocation(input: unknown) {
+  await orDuplicate(db.insert(locations).values(locationInput.parse(input)), "Ya existe una ubicación con ese código.");
+}
+
+export const listProducts = () => db.select().from(products).orderBy(products.name);
+export const listLocations = () => db.select().from(locations).orderBy(locations.code);
+
+/** Existencias por producto, con el total y el desglose por ubicación. */
+export async function stockSummary() {
+  const [items, rows] = await Promise.all([
+    listProducts(),
+    db
+      .select({ productId: stock.productId, code: locations.code, quantity: stock.quantity })
+      .from(stock)
+      .innerJoin(locations, eq(locations.id, stock.locationId))
+      .where(gte(stock.quantity, 1))
+      .orderBy(locations.code),
+  ]);
+  const byProduct = Map.groupBy(rows, (row) => row.productId);
+  return items.map((product) => {
+    const places = byProduct.get(product.id) ?? [];
+    const total = places.reduce((sum, place) => sum + place.quantity, 0);
+    return { ...product, places, total, low: total < product.minStock };
+  });
+}
+
+export function recentMovements(limit = 50) {
+  const origin = alias(locations, "origin");
+  const target = alias(locations, "target");
+  return db
+    .select({
+      id: movements.id,
+      type: movements.type,
+      quantity: movements.quantity,
+      note: movements.note,
+      createdAt: movements.createdAt,
+      product: products.name,
+      unit: products.unit,
+      from: origin.code,
+      to: target.code,
+      user: users.name,
+    })
+    .from(movements)
+    .innerJoin(products, eq(products.id, movements.productId))
+    .innerJoin(users, eq(users.id, movements.userId))
+    .leftJoin(origin, eq(origin.id, movements.fromLocationId))
+    .leftJoin(target, eq(target.id, movements.toLocationId))
+    .orderBy(desc(movements.id))
+    .limit(limit);
+}
