@@ -16,6 +16,7 @@
     "db:local": "bash scripts/db-local.sh",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env scripts/migrate.ts",
+    "preparar": "tsx --env-file-if-exists=.env scripts/preparar.ts",
     "crear-admin": "tsx --env-file-if-exists=.env scripts/crear-admin.ts"
   },
   "dependencies": {
