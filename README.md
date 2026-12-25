@@ -33,23 +33,21 @@ Los productos y las ubicaciones no se borran: se archivan desde **Editar** cuand
 - Cada persona cambia su contraseña pulsando su nombre en la cabecera. Un `admin` puede cambiar la de los demás en Usuarios, lo que también quita el bloqueo.
 - Cambiar una contraseña cierra las demás sesiones de esa cuenta.
 
-## Publicación en Render
+## Publicación gratuita en Render y Neon
 
-`render.yaml` define la aplicación y la base de datos, ambas en Fráncfort.
+[Render](https://render.com/docs/free) aloja la aplicación y [Neon](https://neon.com) la base de datos.
 
-1. En el [panel de Render](https://dashboard.render.com), elige **New > Blueprint**, conecta este repositorio y confirma. Revisa el precio antes de aceptar.
-2. Cuando el despliegue termine, abre el servicio `inventario`, entra en **Shell** y crea el primer administrador (la contraseña no se ve al escribirla):
+1. En Neon, crea un proyecto en **Fráncfort** y copia su dirección de conexión (empieza por `postgresql://`). Contiene la contraseña: no la compartas.
+2. Abre [este enlace de Render](https://render.com/deploy?repo=https://github.com/javiergoal-ux/Inventario-) y rellena:
+   - `DATABASE_URL`: la dirección de Neon.
+   - `ADMIN_EMAIL` y `ADMIN_PASSWORD`: tu acceso como administrador, con una contraseña de al menos 12 caracteres.
+3. Cuando termine el despliegue, entra en la dirección `onrender.com`. Cambia tu contraseña desde tu cuenta, borra `ADMIN_PASSWORD` en **Environment** y crea un segundo `admin`.
 
-   ```bash
-   read -rp "Correo: " ADMIN_EMAIL; read -rsp "Contraseña: " ADMIN_PASSWORD; export ADMIN_EMAIL ADMIN_PASSWORD
-   npm run crear-admin
-   ```
+Al arrancar se aplican las migraciones. El primer administrador solo se crea si no hay ninguna cuenta.
 
-3. Entra en la dirección `onrender.com` del servicio y crea un segundo `admin` por si el primero pierde el acceso.
+**Límites:** la aplicación se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar. Render no recomienda su plan gratuito para producción. Haz copias propias de los datos, por ejemplo con `pg_dump`.
 
-Cada cambio en `main` se publica solo: compila, aplica las migraciones y sustituye la versión anterior cuando `/salud` responde.
-
-**Copias:** Render permite volver a un momento de los últimos 3 días (7 con el plan Pro). Las exportaciones manuales se borran a los 7 días: descárgalas si quieres conservarlas.
+**Para uso diario:** cambia `plan: free` por un plan de pago en `render.yaml`, para que no se duerma.
 
 ## Desarrollo
 

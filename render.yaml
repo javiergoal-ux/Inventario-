@@ -1,29 +1,25 @@
-# Configuración de Render: https://render.com/docs/blueprint-spec
-databases:
-  - name: inventario-db
-    plan: 0.1c-256mb
-    diskSizeGB: 1
-    region: frankfurt
-    postgresMajorVersion: "16"
-    ipAllowList: [] # Solo se accede desde la red interna de Render
-
+# Configuración gratuita: Render aloja la aplicación y Neon la base de datos.
+# Formato: https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: inventario
     runtime: node
-    plan: 0.5c-512mb
+    plan: free
     region: frankfurt
     branch: main
     autoDeployTrigger: commit
     buildCommand: npm ci --include=dev && npm run build
-    preDeployCommand: npm run db:migrate
-    startCommand: npm start
+    # El plan gratuito no admite preDeployCommand ni Shell: la base de datos se prepara al arrancar.
+    startCommand: npm run preparar && npm start
     healthCheckPath: /salud
     envVars:
+      # Render pide estos tres valores al crear el servicio; no se guardan en el repositorio.
       - key: DATABASE_URL
-        fromDatabase:
-          name: inventario-db
-          property: connectionString
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: APP_TIME_ZONE
         value: Europe/Madrid
       - key: CLIENT_IP_HEADER
