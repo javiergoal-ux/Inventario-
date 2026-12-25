@@ -80,21 +80,54 @@ const locationInput = z.object({
   name: z.string().trim().min(1, "Falta el nombre.").max(200),
 });
 
-async function orDuplicate(insert: PromiseLike<unknown>, message: string) {
+async function orDuplicate<T>(write: PromiseLike<T>, message: string): Promise<T> {
   try {
-    await insert;
+    return await write;
   } catch (error) {
     if (pgCode(error) === UNIQUE_VIOLATION) throw new AppError(message);
     throw error;
   }
 }
 
+const DUPLICATE_PRODUCT = "Ya existe un producto con esa referencia.";
+const DUPLICATE_LOCATION = "Ya existe una ubicación con ese código.";
+const rowId = z.coerce.number().int().positive().max(2 ** 31 - 1);
+
 export async function createProduct(input: unknown) {
-  await orDuplicate(db.insert(products).values(productInput.parse(input)), "Ya existe un producto con esa referencia.");
+  await orDuplicate(db.insert(products).values(productInput.parse(input)), DUPLICATE_PRODUCT);
 }
 
 export async function createLocation(input: unknown) {
-  await orDuplicate(db.insert(locations).values(locationInput.parse(input)), "Ya existe una ubicación con ese código.");
+  await orDuplicate(db.insert(locations).values(locationInput.parse(input)), DUPLICATE_LOCATION);
+}
+
+export async function updateProduct(id: unknown, input: unknown) {
+  const { rowCount } = await orDuplicate(
+    db.update(products).set(productInput.parse(input)).where(eq(products.id, rowId.parse(id))),
+    DUPLICATE_PRODUCT,
+  );
+  if (!rowCount) throw new AppError("El producto no existe.");
+}
+
+export async function updateLocation(id: unknown, input: unknown) {
+  const { rowCount } = await orDuplicate(
+    db.update(locations).set(locationInput.parse(input)).where(eq(locations.id, rowId.parse(id))),
+    DUPLICATE_LOCATION,
+  );
+  if (!rowCount) throw new AppError("La ubicación no existe.");
+}
+
+/** Devuelven `undefined` si el id de la dirección no es válido o no existe. */
+export async function findProduct(id: string) {
+  const parsed = rowId.safeParse(id);
+  if (!parsed.success) return undefined;
+  return db.query.products.findFirst({ where: eq(products.id, parsed.data) });
+}
+
+export async function findLocation(id: string) {
+  const parsed = rowId.safeParse(id);
+  if (!parsed.success) return undefined;
+  return db.query.locations.findFirst({ where: eq(locations.id, parsed.data) });
 }
 
 export const listProducts = () => db.select().from(products).orderBy(products.name);

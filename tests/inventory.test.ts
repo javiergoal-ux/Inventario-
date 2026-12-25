@@ -3,7 +3,10 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { db, pool } from "@/db";
 import { movements, sessions, users } from "@/db/schema";
-import { createLocation, createProduct, listLocations, listProducts, registerMovement, stockSummary } from "@/lib/inventory";
+import {
+  createLocation, createProduct, findLocation, findProduct, listLocations, listProducts, registerMovement,
+  stockSummary, updateLocation, updateProduct,
+} from "@/lib/inventory";
 import { can } from "@/lib/permissions";
 import { authenticate, createUser, updateUser } from "@/lib/users";
 
@@ -74,6 +77,31 @@ test("avisa del stock bajo", async () => {
   expect((await stockSummary())[0].low).toBe(true);
   await move({ type: "entrada", toLocationId: a, quantity: 1 });
   expect((await stockSummary())[0].low).toBe(false);
+});
+
+test("edita productos y ubicaciones sin alterar las existencias", async () => {
+  await move({ type: "entrada", toLocationId: a, quantity: 3 });
+  await updateProduct(productId, { sku: "tor-2", name: "Tornillo largo", unit: "caja", minStock: 1 });
+  await updateLocation(a, { code: "c", name: "Pasillo C" });
+  const [item] = await stockSummary();
+  expect(item).toMatchObject({ sku: "TOR-2", name: "Tornillo largo", unit: "caja", minStock: 1, total: 3, low: false });
+  expect(await places()).toEqual([["C", 3]]);
+});
+
+test("al editar rechaza duplicados, datos no válidos e ids inexistentes", async () => {
+  const product = { sku: "TOR-1", name: "Tornillo", unit: "ud", minStock: 5 };
+  await createProduct({ ...product, sku: "TOR-9" });
+  await updateProduct(productId, product); // conservar su propia referencia no es un duplicado
+  await expect(updateProduct(productId, { ...product, sku: "tor-9" })).rejects.toThrow("Ya existe");
+  await expect(updateProduct(productId, { ...product, minStock: -1 })).rejects.toThrow("negativo");
+  await expect(updateLocation(a, { code: "B", name: "Otra" })).rejects.toThrow("Ya existe");
+  await expect(updateProduct(9999, { ...product, sku: "X" })).rejects.toThrow("no existe");
+  await expect(updateLocation(9999, { code: "X", name: "X" })).rejects.toThrow("no existe");
+  expect((await findProduct(String(productId)))?.sku).toBe("TOR-1");
+  for (const id of ["abc", "0", "9999", "99999999999"]) {
+    expect(await findProduct(id)).toBeUndefined();
+    expect(await findLocation(id)).toBeUndefined();
+  }
 });
 
 test("no admite referencias ni correos repetidos", async () => {

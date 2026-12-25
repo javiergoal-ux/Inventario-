@@ -6,7 +6,7 @@ import { z } from "zod";
 import { roleEnum } from "@/db/schema";
 import { endSession, requirePermission, startSession } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
-import { createLocation, createProduct, registerMovement } from "@/lib/inventory";
+import { createLocation, createProduct, registerMovement, updateLocation, updateProduct } from "@/lib/inventory";
 import type { Permission } from "@/lib/permissions";
 import { authenticate, createUser, updateUser } from "@/lib/users";
 
@@ -50,6 +50,14 @@ export async function addProduct(_: FormState, form: FormData) {
 
 export async function addLocation(_: FormState, form: FormData) {
   return run("catalogo", "Ubicación creada.", () => createLocation(Object.fromEntries(form)));
+}
+
+export async function editProduct(_: FormState, form: FormData) {
+  return run("catalogo", "Cambios guardados.", () => updateProduct(form.get("id"), Object.fromEntries(form)));
+}
+
+export async function editLocation(_: FormState, form: FormData) {
+  return run("catalogo", "Cambios guardados.", () => updateLocation(form.get("id"), Object.fromEntries(form)));
 }
 
 export async function addUser(_: FormState, form: FormData) {
