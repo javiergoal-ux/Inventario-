@@ -1,4 +1,4 @@
-import { addUser, changeUser } from "@/app/actions";
+import { addUser, changeUser, resetUserPassword } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { db } from "@/db";
 import { roleEnum, users, type Role } from "@/db/schema";
@@ -29,7 +29,7 @@ export default async function UsersPage() {
       </ActionForm>
       <div className="panel overflow-x-auto">
         <table className="w-full">
-          <thead><tr><th>Nombre</th><th>Correo</th><th>Rol y estado</th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Correo</th><th>Rol y estado</th><th>Contraseña</th></tr></thead>
           <tbody>
             {list.map((user) => (
               <tr key={user.id}>
@@ -50,6 +50,20 @@ export default async function UsersPage() {
                         <option value="no">inactivo</option>
                       </select>
                     </ActionForm>
+                  )}
+                </td>
+                <td>
+                  {user.id !== me.id && (
+                    <details>
+                      <summary className="cursor-pointer underline">Cambiar contraseña</summary>
+                      <ActionForm action={resetUserPassword} submit="Cambiar" className="mt-2 flex flex-wrap gap-2">
+                        <input type="hidden" name="id" value={user.id} />
+                        <label>
+                          Nueva contraseña
+                          <input name="password" type="password" minLength={12} maxLength={200} autoComplete="new-password" required />
+                        </label>
+                      </ActionForm>
+                    </details>
                   )}
                 </td>
               </tr>

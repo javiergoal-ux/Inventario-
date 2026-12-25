@@ -2,13 +2,13 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { db, pool } from "@/db";
-import { movements, sessions, users } from "@/db/schema";
+import { loginAttempts, movements, sessions, users } from "@/db/schema";
 import {
   createLocation, createProduct, findLocation, findProduct, listLocations, listProducts, registerMovement,
   stockSummary, updateLocation, updateProduct,
 } from "@/lib/inventory";
 import { can } from "@/lib/permissions";
-import { authenticate, createUser, updateUser } from "@/lib/users";
+import { authenticate, changeOwnPassword, createUser, resetPassword, updateUser } from "@/lib/users";
 
 const password = "una-clave-de-prueba";
 let userId: number, productId: number, a: number, b: number;
@@ -17,7 +17,7 @@ beforeAll(() => migrate(db, { migrationsFolder: "drizzle" }));
 afterAll(() => pool.end());
 
 beforeEach(async () => {
-  await db.execute(sql`truncate movements, stock, sessions, products, locations, users restart identity`);
+  await db.execute(sql`truncate login_attempts, movements, stock, sessions, products, locations, users restart identity`);
   await createUser({ email: "Ana@Example.com", name: "Ana", password, role: "operario" });
   await createProduct({ sku: "tor-1", name: "Tornillo", unit: "ud", minStock: 5 });
   await createLocation({ code: "a", name: "Pasillo A" });
@@ -118,6 +118,63 @@ test("el acceso exige contraseña correcta y cuenta activa", async () => {
   expect(await authenticate("ana@example.com", password)).toBeNull();
   expect(await db.select().from(sessions).where(eq(sessions.userId, userId))).toEqual([]);
   await expect(updateUser(userId, userId, { role: "admin", active: true })).rejects.toThrow("propio rol");
+});
+
+const email = "ana@example.com";
+const fail = (address = email) => authenticate(address, "incorrecta");
+
+test("bloquea tras 5 fallos, exista o no la cuenta, y se desbloquea al pasar el tiempo", async () => {
+  for (const address of [email, "nadie@example.com"]) {
+    for (let i = 0; i < 5; i++) expect(await fail(address)).toBeNull();
+    await expect(fail(address)).rejects.toThrow("Demasiados intentos");
+  }
+  await expect(authenticate(" ANA@example.com", password)).rejects.toThrow("Demasiados intentos");
+  await db.update(loginAttempts).set({ startedAt: sql`now() - interval '16 minutes'` });
+  expect((await authenticate(email, password))?.id).toBe(userId);
+});
+
+test("los intentos simultáneos no se saltan el límite", async () => {
+  const results = await Promise.allSettled(Array.from({ length: 12 }, () => fail()));
+  expect(results.filter((r) => r.status === "fulfilled").length).toBe(5);
+});
+
+test("entrar bien pone el contador a cero", async () => {
+  for (let i = 0; i < 4; i++) await fail();
+  expect(await authenticate(email, password)).not.toBeNull();
+  for (let i = 0; i < 5; i++) expect(await fail()).toBeNull();
+});
+
+const openSession = () =>
+  db.insert(sessions).values({ tokenHash: "x", userId, expiresAt: new Date(Date.now() + 1e6) });
+const next = "otra-clave-de-prueba";
+
+test("cambiar la propia contraseña exige la actual y cierra las sesiones", async () => {
+  await openSession();
+  const change = (data: object) => changeOwnPassword(userId, { current: password, password: next, repeat: next, ...data });
+  await expect(change({ repeat: "distinta" })).rejects.toThrow("no coinciden");
+  await expect(change({ password: "corta", repeat: "corta" })).rejects.toThrow("12 caracteres");
+  await expect(change({ current: "incorrecta" })).rejects.toThrow("actual no es correcta");
+  expect((await db.select().from(sessions)).length).toBe(1);
+  await change({});
+  expect(await db.select().from(sessions)).toEqual([]);
+  expect(await authenticate(email, password)).toBeNull();
+  expect(await authenticate(email, next)).not.toBeNull();
+});
+
+test("adivinar la contraseña actual también tiene límite", async () => {
+  const guess = () => changeOwnPassword(userId, { current: "incorrecta", password: next, repeat: next });
+  for (let i = 0; i < 5; i++) await expect(guess()).rejects.toThrow("actual no es correcta");
+  await expect(guess()).rejects.toThrow("Demasiados intentos");
+});
+
+test("un admin cambia la contraseña de otra cuenta y la desbloquea", async () => {
+  await openSession();
+  for (let i = 0; i < 6; i++) await fail().catch(() => {});
+  await expect(resetPassword(userId, userId, next)).rejects.toThrow("desde tu cuenta");
+  await expect(resetPassword(0, 9999, next)).rejects.toThrow("no existe");
+  await resetPassword(0, userId, next);
+  expect(await db.select().from(sessions)).toEqual([]);
+  expect(await authenticate(email, next)).not.toBeNull();
 });
 
 test("cada rol tiene sus permisos", () => {
