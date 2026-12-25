@@ -15,6 +15,13 @@
       "when": 1798204319242,
       "tag": "0001_intentos_de_acceso",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798204546315,
+      "tag": "0002_clave_de_intentos",
+      "breakpoints": true
     }
   ]
 }

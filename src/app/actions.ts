@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { roleEnum } from "@/db/schema";
 import { endSession, requirePermission, requireUser, startSession } from "@/lib/auth";
+import { clientIp } from "@/lib/client-ip";
 import { AppError } from "@/lib/errors";
 import { createLocation, createProduct, registerMovement, updateLocation, updateProduct } from "@/lib/inventory";
 import type { Permission } from "@/lib/permissions";
@@ -31,7 +32,7 @@ async function run(
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   try {
-    const user = await authenticate(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
+    const user = await authenticate(String(form.get("email") ?? ""), String(form.get("password") ?? ""), await clientIp());
     if (!user) return { error: "El correo o la contraseña no son correctos." };
     await startSession(user.id);
   } catch (error) {

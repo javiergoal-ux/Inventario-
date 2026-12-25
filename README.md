@@ -27,9 +27,27 @@ En otros sistemas, copia `.env.example` a `.env`, ajusta `DATABASE_URL` y ejecut
 
 ## Acceso
 
-- Tras 5 intentos fallidos con el mismo correo, el acceso a esa cuenta se bloquea 15 minutos.
+- Tras 5 intentos fallidos con el mismo correo, el acceso a esa cuenta se bloquea hasta 15 minutos. También se bloquea una dirección IP tras 30 fallos, si `CLIENT_IP_HEADER` está definida.
 - Cada persona cambia su contraseña pulsando su nombre en la cabecera. Un `admin` puede cambiar la de los demás en Usuarios, lo que también quita el bloqueo.
 - Cambiar una contraseña cierra las demás sesiones de esa cuenta.
+
+## Publicación en Render
+
+`render.yaml` define la aplicación y la base de datos, ambas en Fráncfort.
+
+1. En el [panel de Render](https://dashboard.render.com), elige **New > Blueprint**, conecta este repositorio y confirma. Revisa el precio antes de aceptar.
+2. Cuando el despliegue termine, abre el servicio `inventario`, entra en **Shell** y crea el primer administrador (la contraseña no se ve al escribirla):
+
+   ```bash
+   read -rp "Correo: " ADMIN_EMAIL; read -rsp "Contraseña: " ADMIN_PASSWORD; export ADMIN_EMAIL ADMIN_PASSWORD
+   npm run crear-admin
+   ```
+
+3. Entra en la dirección `onrender.com` del servicio y crea un segundo `admin` por si el primero pierde el acceso.
+
+Cada cambio en `main` se publica solo: compila, aplica las migraciones y sustituye la versión anterior cuando `/salud` responde.
+
+**Copias:** Render permite volver a un momento de los últimos 3 días (7 con el plan Pro). Las exportaciones manuales se borran a los 7 días: descárgalas si quieres conservarlas.
 
 ## Desarrollo
 
