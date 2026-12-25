@@ -138,6 +138,15 @@ test("los intentos simultáneos no se saltan el límite", async () => {
   expect(results.filter((r) => r.status === "fulfilled").length).toBe(5);
 });
 
+test("limita también por dirección IP, y acertar solo descuenta ese intento", async () => {
+  const ip = "203.0.113.7";
+  for (let i = 0; i < 29; i++) expect(await authenticate(`nadie${i}@example.com`, "x", ip)).toBeNull();
+  expect(await authenticate(email, password, ip)).not.toBeNull();
+  expect(await authenticate("otro@example.com", "x", ip)).toBeNull();
+  await expect(authenticate(email, password, ip)).rejects.toThrow("Demasiados intentos");
+  expect(await authenticate(email, password, "203.0.113.8")).not.toBeNull();
+}, 30_000);
+
 test("entrar bien pone el contador a cero", async () => {
   for (let i = 0; i < 4; i++) await fail();
   expect(await authenticate(email, password)).not.toBeNull();

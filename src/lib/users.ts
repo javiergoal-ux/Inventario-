@@ -5,7 +5,9 @@ import { loginAttempts, roleEnum, sessions, users, type Role, type User } from "
 import { AppError, pgCode, UNIQUE_VIOLATION } from "./errors";
 import { hashPassword, verifyPassword } from "./password";
 
-const MAX_ATTEMPTS = 5;
+const MAX_PER_EMAIL = 5;
+// Más alto, porque todo el almacén puede salir a internet con la misma dirección.
+const MAX_PER_IP = 30;
 const WINDOW_MINUTES = 15;
 
 const emailInput = z.string().trim().toLowerCase().max(254).pipe(z.email("El correo no es válido."));
@@ -38,30 +40,36 @@ const dummyHash = hashPassword("sin-cuenta");
  * Cuenta el intento antes de comprobar la contraseña, para que varios a la vez no se salten el límite.
  * Los intentos bloqueados no alargan la espera.
  */
-async function countAttempt(email: string) {
+async function countAttempt(key: string, max: number) {
   await db
     .delete(loginAttempts)
     .where(lt(loginAttempts.startedAt, sql`now() - make_interval(mins => ${WINDOW_MINUTES})`));
   const [{ count }] = await db
     .insert(loginAttempts)
-    .values({ email })
-    .onConflictDoUpdate({ target: loginAttempts.email, set: { count: sql`${loginAttempts.count} + 1` } })
+    .values({ key })
+    .onConflictDoUpdate({ target: loginAttempts.key, set: { count: sql`${loginAttempts.count} + 1` } })
     .returning({ count: loginAttempts.count });
-  if (count > MAX_ATTEMPTS) {
+  if (count > max) {
     throw new AppError(`Demasiados intentos. Espera ${WINDOW_MINUTES} minutos y vuelve a probar.`);
   }
 }
 
-const clearAttempts = (email: string) => db.delete(loginAttempts).where(eq(loginAttempts.email, email));
+const emailKey = (email: string) => `correo:${email}`;
 
-export async function authenticate(emailText: string, password: string): Promise<User | null> {
+export async function authenticate(emailText: string, password: string, ip: string | null = null): Promise<User | null> {
   const { data: email } = emailInput.safeParse(emailText);
   if (!email) return null;
-  await countAttempt(email);
+  // Primero la dirección: si está bloqueada, no gasta los intentos de la cuenta.
+  if (ip) await countAttempt(`ip:${ip}`, MAX_PER_IP);
+  await countAttempt(emailKey(email), MAX_PER_EMAIL);
   const user = await db.query.users.findFirst({ where: eq(users.email, email) });
   const valid = await verifyPassword(password, user?.passwordHash ?? (await dummyHash));
   if (!user || !user.active || !valid) return null;
-  await clearAttempts(email);
+  await db.delete(loginAttempts).where(eq(loginAttempts.key, emailKey(email)));
+  if (ip) {
+    // Solo se descuenta este acierto: tener una cuenta propia no pone a cero los fallos de la dirección.
+    await db.update(loginAttempts).set({ count: sql`${loginAttempts.count} - 1` }).where(eq(loginAttempts.key, `ip:${ip}`));
+  }
   return user;
 }
 
@@ -72,7 +80,7 @@ async function savePassword(id: number, password: string) {
     const [user] = await tx.update(users).set({ passwordHash }).where(eq(users.id, id)).returning({ email: users.email });
     if (!user) throw new AppError("El usuario no existe.");
     await tx.delete(sessions).where(eq(sessions.userId, id));
-    await tx.delete(loginAttempts).where(eq(loginAttempts.email, user.email));
+    await tx.delete(loginAttempts).where(eq(loginAttempts.key, emailKey(user.email)));
   });
 }
 
@@ -85,7 +93,7 @@ export async function changeOwnPassword(id: number, input: unknown) {
   const user = await db.query.users.findFirst({ where: eq(users.id, id) });
   if (!user) throw new AppError("El usuario no existe.");
   // Mismo límite que al entrar: una sesión robada no sirve para adivinar la contraseña.
-  await countAttempt(user.email);
+  await countAttempt(emailKey(user.email), MAX_PER_EMAIL);
   if (!(await verifyPassword(current, user.passwordHash))) throw new AppError("La contraseña actual no es correcta.");
   await savePassword(id, password);
 }
