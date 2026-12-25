@@ -25,6 +25,8 @@ En otros sistemas, copia `.env.example` a `.env`, ajusta `DATABASE_URL` y ejecut
 | encargado | sí | sí | sí | no |
 | admin | sí | sí | sí | sí |
 
+Los productos y las ubicaciones no se borran: se archivan desde **Editar** cuando no tienen existencias, y se pueden recuperar. Su historial se conserva.
+
 ## Acceso
 
 - Tras 5 intentos fallidos con el mismo correo, el acceso a esa cuenta se bloquea hasta 15 minutos. También se bloquea una dirección IP tras 30 fallos, si `CLIENT_IP_HEADER` está definida.

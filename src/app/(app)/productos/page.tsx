@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { addProduct } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { ArchivedList } from "@/components/archived-list";
 import { ProductFields } from "@/components/catalog-fields";
 import { requirePagePermission } from "@/lib/auth";
 import { listProducts } from "@/lib/inventory";
 
 export default async function ProductsPage() {
   await requirePagePermission("catalogo");
-  const products = await listProducts();
+  const [products, archived] = await Promise.all([listProducts(), listProducts(true)]);
   return (
     <>
       <h1>Productos</h1>
@@ -31,6 +32,7 @@ export default async function ProductsPage() {
           </tbody>
         </table>
       </div>
+      <ArchivedList items={archived.map((p) => ({ href: `/productos/${p.id}`, label: `${p.sku} · ${p.name}` }))} />
     </>
   );
 }

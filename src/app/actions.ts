@@ -7,7 +7,9 @@ import { roleEnum } from "@/db/schema";
 import { endSession, requirePermission, requireUser, startSession } from "@/lib/auth";
 import { clientIp } from "@/lib/client-ip";
 import { AppError } from "@/lib/errors";
-import { createLocation, createProduct, registerMovement, updateLocation, updateProduct } from "@/lib/inventory";
+import {
+  createLocation, createProduct, registerMovement, setLocationArchived, setProductArchived, updateLocation, updateProduct,
+} from "@/lib/inventory";
 import type { Permission } from "@/lib/permissions";
 import { authenticate, changeOwnPassword, createUser, resetPassword, updateUser } from "@/lib/users";
 
@@ -65,6 +67,20 @@ export async function editProduct(_: FormState, form: FormData) {
 
 export async function editLocation(_: FormState, form: FormData) {
   return run("catalogo", "Cambios guardados.", () => updateLocation(form.get("id"), Object.fromEntries(form)));
+}
+
+export async function archiveProduct(_: FormState, form: FormData) {
+  const archived = form.get("archived") === "si";
+  return run("catalogo", archived ? "Producto archivado." : "Producto recuperado.", () =>
+    setProductArchived(form.get("id"), archived),
+  );
+}
+
+export async function archiveLocation(_: FormState, form: FormData) {
+  const archived = form.get("archived") === "si";
+  return run("catalogo", archived ? "Ubicación archivada." : "Ubicación recuperada.", () =>
+    setLocationArchived(form.get("id"), archived),
+  );
 }
 
 export async function addUser(_: FormState, form: FormData) {

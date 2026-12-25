@@ -37,6 +37,7 @@ export const locations = pgTable("locations", {
   id: id(),
   code: text("code").notNull().unique(),
   name: text("name").notNull(),
+  archived: boolean("archived").notNull().default(false),
   createdAt: createdAt(),
 });
 
@@ -48,6 +49,7 @@ export const products = pgTable(
     name: text("name").notNull(),
     unit: text("unit").notNull().default("ud"),
     minStock: integer("min_stock").notNull().default(0),
+    archived: boolean("archived").notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [check("products_min_stock_check", sql`${t.minStock} >= 0`)],

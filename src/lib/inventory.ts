@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
@@ -35,11 +35,25 @@ export async function registerMovement(userId: number, input: unknown): Promise<
   await db.transaction(async (tx) => {
     // Bloquear el producto pone en fila sus movimientos y evita interbloqueos entre traslados cruzados.
     const [product] = await tx
-      .select({ id: products.id })
+      .select({ archived: products.archived })
       .from(products)
       .where(eq(products.id, productId))
       .for("update");
     if (!product) throw new AppError("El producto no existe.");
+    if (product.archived) throw new AppError("El producto está archivado.");
+
+    // Con las ubicaciones bloqueadas, nadie puede archivarlas mientras se guarda el movimiento.
+    const placeIds = [
+      ...(movement.type !== "entrada" ? [movement.fromLocationId] : []),
+      ...(movement.type !== "salida" ? [movement.toLocationId] : []),
+    ];
+    const places = await tx
+      .select({ archived: locations.archived })
+      .from(locations)
+      .where(inArray(locations.id, placeIds))
+      .for("share");
+    if (places.length < placeIds.length) throw new AppError("La ubicación no existe.");
+    if (places.some((place) => place.archived)) throw new AppError("La ubicación está archivada.");
 
     if (movement.type !== "entrada") {
       const updated = await tx
@@ -89,8 +103,8 @@ async function orDuplicate<T>(write: PromiseLike<T>, message: string): Promise<T
   }
 }
 
-const DUPLICATE_PRODUCT = "Ya existe un producto con esa referencia.";
-const DUPLICATE_LOCATION = "Ya existe una ubicación con ese código.";
+const DUPLICATE_PRODUCT = "Ya existe un producto con esa referencia. Puede estar archivado.";
+const DUPLICATE_LOCATION = "Ya existe una ubicación con ese código. Puede estar archivada.";
 const rowId = z.coerce.number().int().positive().max(2 ** 31 - 1);
 
 export async function createProduct(input: unknown) {
@@ -117,6 +131,31 @@ export async function updateLocation(id: unknown, input: unknown) {
   if (!rowCount) throw new AppError("La ubicación no existe.");
 }
 
+/** Solo se archiva lo que no tiene existencias, para que nunca haya mercancía oculta. */
+export async function setProductArchived(id: unknown, archived: boolean) {
+  const productId = rowId.parse(id);
+  await db.transaction(async (tx) => {
+    const [product] = await tx.select({ id: products.id }).from(products).where(eq(products.id, productId)).for("update");
+    if (!product) throw new AppError("El producto no existe.");
+    if (archived && (await tx.$count(stock, and(eq(stock.productId, productId), gte(stock.quantity, 1))))) {
+      throw new AppError("No se puede archivar: todavía tiene existencias.");
+    }
+    await tx.update(products).set({ archived }).where(eq(products.id, productId));
+  });
+}
+
+export async function setLocationArchived(id: unknown, archived: boolean) {
+  const placeId = rowId.parse(id);
+  await db.transaction(async (tx) => {
+    const [place] = await tx.select({ id: locations.id }).from(locations).where(eq(locations.id, placeId)).for("update");
+    if (!place) throw new AppError("La ubicación no existe.");
+    if (archived && (await tx.$count(stock, and(eq(stock.locationId, placeId), gte(stock.quantity, 1))))) {
+      throw new AppError("No se puede archivar: todavía tiene existencias.");
+    }
+    await tx.update(locations).set({ archived }).where(eq(locations.id, placeId));
+  });
+}
+
 /** Devuelven `undefined` si el id de la dirección no es válido o no existe. */
 export async function findProduct(id: string) {
   const parsed = rowId.safeParse(id);
@@ -130,10 +169,12 @@ export async function findLocation(id: string) {
   return db.query.locations.findFirst({ where: eq(locations.id, parsed.data) });
 }
 
-export const listProducts = () => db.select().from(products).orderBy(products.name);
-export const listLocations = () => db.select().from(locations).orderBy(locations.code);
+export const listProducts = (archived = false) =>
+  db.select().from(products).where(eq(products.archived, archived)).orderBy(products.name);
+export const listLocations = (archived = false) =>
+  db.select().from(locations).where(eq(locations.archived, archived)).orderBy(locations.code);
 
-/** Existencias por producto, con el total y el desglose por ubicación. */
+/** Existencias por producto sin archivar, con el total y el desglose por ubicación. */
 export async function stockSummary() {
   const [items, rows] = await Promise.all([
     listProducts(),
